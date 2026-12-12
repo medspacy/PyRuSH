@@ -57,9 +57,26 @@ so nothing is written to stderr unless you opt in:
     >>> from loguru import logger
     >>> logger.enable("PyRuSH")
 
-The spaCy component logs only counts and character/token offsets, never document text.
-``RuSH(..., enable_logger=True)`` additionally logs matched rules and sentence text for rule debugging; it also
-requires ``logger.enable("PyRuSH")``. Do not turn it on for documents that may contain protected health information.
+The spaCy component logs every per-token boundary decision (with the token text) and the per-document sentence-start
+indices, so a wrong boundary can be traced by eye. ``RuSH(..., enable_logger=True)`` additionally logs matched rules
+and sentence text for rule debugging; it also requires ``logger.enable("PyRuSH")``. The logged text can contain
+protected health information, so do not enable logging on such documents.
+
+``logger.enable("PyRuSH")`` only affects the current process. Worker processes started by ``nlp.pipe(n_process>1)``
+re-import PyRuSH and stay silent. To enable logging from code in the workers too, call
+``PyRuSH.enable_logging()`` before creating the pipeline's workers (it sets ``PYRUSH_DEBUG=1``, which the workers
+inherit, and enables the logger); ``PyRuSH.disable_logging()`` reverses it.
+
+Alternatively, set the environment variable ``PYRUSH_DEBUG=1`` before starting Python. PyRuSH then skips the
+import-time disable, in the main process and in every worker process, with no code change. Accepted values are
+``1``, ``true``, ``yes`` and ``on``; any other value or leaving it unset keeps logging off.
+
+- Linux/macOS: ``PYRUSH_DEBUG=1 python my_script.py``
+- Windows PowerShell: ``$env:PYRUSH_DEBUG = "1"; python my_script.py``
+- Windows cmd: ``set PYRUSH_DEBUG=1 && python my_script.py``
+
+The messages go to loguru's handlers (stderr by default), so set up a handler as usual if you need a file or a
+different level.
 
 
 A Colab Notebook Demo
@@ -73,8 +90,8 @@ Revision History
 
 - The PyRuSH loguru logger is now disabled at import (``logger.enable("PyRuSH")`` to opt in). Previously every
   document was logged at DEBUG to stderr by default, including document text, and also in ``nlp.pipe`` worker processes.
-- The Cython sentencizer no longer logs token text and no longer logs inside per-token loops; the remaining
-  per-document messages (span offsets and sentence-start indices) are built only when a handler will emit them.
+- The Cython sentencizer keeps its detailed per-token boundary logging (with token text), but the messages are only
+  built when logging is enabled. Set ``PYRUSH_DEBUG=1`` to enable logging in ``nlp.pipe`` worker processes too.
 
 **1.0.11 (2025-09-02)**
 

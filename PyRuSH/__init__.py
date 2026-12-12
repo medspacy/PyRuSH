@@ -28,12 +28,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os as _os
+
 from loguru import logger as _logger
 
 # PyRuSH is a library: following loguru's guidance, its log messages are off unless the application opts in
-# with `logger.enable("PyRuSH")`. This also keeps them off in spawned worker processes (nlp.pipe(n_process>1)),
-# which re-import PyRuSH and do not inherit the parent's handler configuration.
-_logger.disable("PyRuSH")
+# with `logger.enable("PyRuSH")`. Disabling at import also keeps them off in spawned worker processes
+# (nlp.pipe(n_process>1)), which re-import PyRuSH and do not inherit the parent's handler configuration.
+# Setting the environment variable PYRUSH_DEBUG=1 skips the disable, and is inherited by worker processes.
+if _os.environ.get("PYRUSH_DEBUG", "").lower() not in ("1", "true", "yes", "on"):
+    _logger.disable("PyRuSH")
+
+
+def enable_logging():
+    """Turn on PyRuSH debug logging, including in worker processes started afterwards (nlp.pipe(n_process>1))."""
+    _os.environ["PYRUSH_DEBUG"] = "1"
+    _logger.enable("PyRuSH")
+
+
+def disable_logging():
+    """Turn PyRuSH debug logging back off, including for worker processes started afterwards."""
+    _os.environ.pop("PYRUSH_DEBUG", None)
+    _logger.disable("PyRuSH")
+
 
 from .PyRuSHSentencizer import PyRuSHSentencizer
 from .RuSH import RuSH, BEGIN, END

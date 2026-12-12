@@ -1,4 +1,3 @@
-from functools import partial
 from loguru import logger
 # ******************************************************************************
 #  MIT License
@@ -19,30 +18,38 @@ from loguru import logger
 # ******************************************************************************
 
 # Logging policy for this module:
-# - Never log input text (token text, span text): PyRuSH is used on clinical notes, which often contain PHI.
-#   Only counts and character/token offsets are logged.
-# - Nothing is logged inside the per-token loops.
-# - Per-document messages use logger.opt(lazy=True) so the offset lists are only built when a handler will emit them.
-#   cpdef functions cannot contain closures, so the lazy arguments are module-level helpers bound with partial.
-# The PyRuSH logger is disabled at import (see PyRuSH/__init__.py); enable it with logger.enable("PyRuSH").
+# - The PyRuSH logger is disabled at import (see PyRuSH/__init__.py), so nothing is logged unless the application
+#   opts in with logger.enable("PyRuSH") (or sets PYRUSH_DEBUG=1 so that spawned worker processes opt in too).
+# - When enabled, the per-token boundary decisions are logged WITH the token text, to make boundary problems easy to
+#   trace by eye. The text may contain PHI, so do not enable this on protected data.
+# - The per-token messages are guarded by a flag computed once per call, so that while logging is off the f-strings
+#   are never built. cpdef functions cannot contain closures, hence the module-level helper.
 
 
-def _doc_summary(fun_name, doc_idx, spans, doc_guesses):
-    return "[{}] [doc {}] {} RuSH spans (char offsets): {}; sentence start token indices: {}".format(
-        fun_name, doc_idx, len(spans), [(span.begin, span.end) for span in spans],
-        [i for i, v in enumerate(doc_guesses) if v])
+def _debug_enabled(message):
+    """Log `message` at DEBUG and return whether any handler actually emitted it."""
+    emitted = []
+
+    def probe():
+        emitted.append(True)
+        return message
+
+    logger.opt(lazy=True).debug("{}", probe)
+    return bool(emitted)
 
 
 cpdef cpredict_merge_gaps(docs, sentencizer_fun, max_sentence_length=None):
     cdef list guesses
     guesses = []
-    logger.debug("cpredict_merge_gaps called: docs={}, max_sentence_length={}", len(docs), max_sentence_length)
+    dbg = _debug_enabled(f"cpredict_merge_gaps called: docs={len(docs)}, max_sentence_length={max_sentence_length}")
     for doc_idx, doc in enumerate(docs):
         if len(doc) == 0:
             guesses.append([])
             continue
         doc_guesses = [False] * len(doc)
         spans = sentencizer_fun(doc.text)
+        if dbg:
+            logger.debug(f"[doc {doc_idx}] {len(spans)} spans detected: {[ (span.begin, span.end) for span in spans ]}")
         t = 0
         span_idx = 0
         num_spans = len(spans)
@@ -53,6 +60,8 @@ cpdef cpredict_merge_gaps(docs, sentencizer_fun, max_sentence_length=None):
             # 1. Mark token as sentence start if it overlaps with RuSH span.begin
             if span_idx < num_spans and token.idx == spans[span_idx].begin:
                 doc_guesses[t] = True
+                if dbg:
+                    logger.debug(f"[doc {doc_idx}] Mark sentence start at token {t}: '{token.text}' idx={token.idx} (span begin)")
                 sentence_start_t = t
                 last_ws_token = None
                 span = spans[span_idx]
@@ -64,8 +73,12 @@ cpdef cpredict_merge_gaps(docs, sentencizer_fun, max_sentence_length=None):
                     # Mark whitespace preferred, else next token
                     if doc[last_token_in_span + 1].text.isspace():
                         doc_guesses[last_token_in_span + 1] = True
+                        if dbg:
+                            logger.debug(f"[doc {doc_idx}] Token {last_token_in_span+1} '{doc[last_token_in_span+1].text}' marked as sentence start (span end whitespace)")
                     else:
                         doc_guesses[last_token_in_span + 1] = True
+                        if dbg:
+                            logger.debug(f"[doc {doc_idx}] Token {last_token_in_span+1} '{doc[last_token_in_span+1].text}' marked as sentence start (span end next token)")
                 span_idx += 1
                 t += 1
                 continue
@@ -79,14 +92,20 @@ cpdef cpredict_merge_gaps(docs, sentencizer_fun, max_sentence_length=None):
                 for i in range(gap_start, gap_end):
                     if doc[i].text.isspace():
                         doc_guesses[i] = True
+                        if dbg:
+                            logger.debug(f"[doc {doc_idx}] Mark sentence start at token {i}: '{doc[i].text}' idx={doc[i].idx} (gap whitespace)")
                         whitespace_found = True
                         if i+1 < gap_end and not doc[i+1].text.isspace():
                             doc_guesses[i+1] = True
+                            if dbg:
+                                logger.debug(f"[doc {doc_idx}] Mark sentence start at token {i+1}: '{doc[i+1].text}' idx={doc[i+1].idx} (gap non-whitespace after whitespace)")
                         break
                 if not whitespace_found:
                     for i in range(gap_start, gap_end):
                         if not doc[i].text.isspace():
                             doc_guesses[i] = True
+                            if dbg:
+                                logger.debug(f"[doc {doc_idx}] Mark sentence start at token {i}: '{doc[i].text}' idx={doc[i].idx} (gap non-whitespace)")
                             break
                 t = gap_end
                 continue
@@ -107,16 +126,22 @@ cpdef cpredict_merge_gaps(docs, sentencizer_fun, max_sentence_length=None):
                     if split_token == sentence_start_t and t > sentence_start_t:
                         split_token = t-1
                     doc_guesses[split_token] = True
+                    if dbg:
+                        logger.debug(f"[doc {doc_idx}] Mark/Split due to max_sentence_length at token {split_token}: '{doc[split_token].text}' idx={doc[split_token].idx} (split before exceeding limit)")
                     sentence_start_t = split_token
                     continue
             t += 1
-        logger.opt(lazy=True).debug("{}", partial(_doc_summary, "cpredict_merge_gaps", doc_idx, spans, doc_guesses))
+        if dbg:
+            logger.debug(f"[doc {doc_idx}] Sentence start guesses: {[i for i, v in enumerate(doc_guesses) if v]}")
         guesses.append(doc_guesses)
     return guesses
 
 cpdef cpredict_split_gaps(docs, sentencizer_fun, max_sentence_length=None):
     cdef list guesses
     guesses = []
+    call_id = getattr(cpredict_split_gaps, 'call_id', 0)
+    setattr(cpredict_split_gaps, 'call_id', call_id + 1)
+    dbg = _debug_enabled(f"cpredict_split_gaps called: call_id={call_id}, docs={len(docs)}, max_sentence_length={max_sentence_length}")
     for doc_idx, doc in enumerate(docs):
         if len(doc) == 0:
             guesses.append([])
@@ -138,6 +163,8 @@ cpdef cpredict_split_gaps(docs, sentencizer_fun, max_sentence_length=None):
                 gap_end = t
                 while gap_end < len(doc) and doc[gap_end].idx < next_span_begin:
                     gap_end += 1
+                if dbg:
+                    logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] GAP DETECTED: tokens {gap_start}-{gap_end-1} (idx {doc[gap_start].idx}-{doc[gap_end-1].idx}) between spans {sentence_spans[span_idx].end}-{next_span_begin}")
                 # Mark first whitespace token in gap, else first token
                 whitespace_idx = -1
                 for i in range(gap_start, gap_end):
@@ -146,8 +173,12 @@ cpdef cpredict_split_gaps(docs, sentencizer_fun, max_sentence_length=None):
                         break
                 if whitespace_idx != -1:
                     doc_guesses[whitespace_idx] = True
+                    if dbg:
+                        logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] Token {whitespace_idx} '{doc[whitespace_idx].text}' marked as sentence start (whitespace in gap between spans)")
                 else:
                     doc_guesses[gap_start] = True
+                    if dbg:
+                        logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] Token {gap_start} '{doc[gap_start].text}' marked as sentence start (first token in gap between spans)")
                 t = gap_end
                 continue
             # 2. Advance span_idx if needed
@@ -157,6 +188,8 @@ cpdef cpredict_split_gaps(docs, sentencizer_fun, max_sentence_length=None):
                 # After all spans, only mark whitespace tokens as sentence start
                 if token.text.isspace():
                     doc_guesses[t] = True
+                    if dbg:
+                        logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] Token {t} '{token.text}' marked as sentence start (whitespace after all spans)")
                 t += 1
                 continue
             span = sentence_spans[span_idx]
@@ -170,21 +203,30 @@ cpdef cpredict_split_gaps(docs, sentencizer_fun, max_sentence_length=None):
                 if token.idx == span.begin:
                     doc_guesses[t] = True
                     sentence_start_idx = token.idx
+                    if dbg:
+                        logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] Token {t} '{token.text}' marked as sentence start (span begin)")
                 # If sentence length exceeds max_sentence_length, mark as sentence start
                 elif max_sentence_length is not None and (token.idx - sentence_start_idx) + len(token.text) > max_sentence_length:
                     doc_guesses[t] = True
                     sentence_start_idx = token.idx
+                    if dbg:
+                        logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] Token {t} '{token.text}' marked as sentence start (max length split in span {span_idx})")
                 # If this is the last token in the span, mark next token as sentence start (if exists)
                 if t + 1 < len(doc) and doc[t + 1].idx >= span.end:
                     # Mark whitespace preferred, else next token
                     if doc[t + 1].text.isspace():
                         doc_guesses[t + 1] = True
+                        if dbg:
+                            logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] Token {t+1} '{doc[t+1].text}' marked as sentence start (span end whitespace)")
                     else:
                         doc_guesses[t + 1] = True
+                        if dbg:
+                            logger.debug(f"[cpredict_split_gaps|call_id={call_id}] [doc {doc_idx}] Token {t+1} '{doc[t+1].text}' marked as sentence start (span end next token)")
                 t += 1
                 continue
             t += 1
-        logger.opt(lazy=True).debug("{}", partial(_doc_summary, "cpredict_split_gaps", doc_idx, sentence_spans, doc_guesses))
+        if dbg:
+            logger.debug(f'[cpredict_split_gaps|call_id={call_id}] Token/tag mapping: ' + str([(d, l) for d, l in zip(list(doc), doc_guesses)]))
         guesses.append(doc_guesses)
     return guesses
 

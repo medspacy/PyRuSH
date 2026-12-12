@@ -1,10 +1,11 @@
-"""PyRuSH must not write document text to logs.
+"""PyRuSH debug logging is off by default and, when enabled, shows the boundary decisions.
 
-PyRuSH runs on clinical notes, which often contain protected health information. These tests check that:
 - importing PyRuSH and running the spaCy component prints nothing by default, in the main process and in
   nlp.pipe(n_process>1) worker processes, which re-import PyRuSH and don't inherit the parent's loguru handlers;
-- when the application opts in with logger.enable("PyRuSH"), the sentencizer still logs no token text.
+- when the application opts in with logger.enable("PyRuSH") (or PYRUSH_DEBUG=1), the per-token boundary decisions
+  are logged with the token text. That text may be PHI, so the opt-in must stay explicit.
 """
+import os
 import subprocess
 import sys
 import textwrap
@@ -15,13 +16,13 @@ from loguru import logger
 
 import PyRuSH  # noqa: F401  registers the medspacy_pyrush factory
 
-# A made-up token standing in for PHI; it must never show up in log output.
+# A made-up token standing in for PHI; it must not show up in log output unless logging is enabled.
 MARKER = "Zyxwvutsrq"
 TEXT = (f"Patient {MARKER} denies chest pain. He was seen in clinic today.\n\n"
         f"Vitals stable.   Follow up with {MARKER} in 2 weeks.\nMeds: aspirin 81 mg daily.\n")
 
 
-def _run_script(tmp_path, body):
+def _run_script(tmp_path, body, env_extra=None):
     script = tmp_path / "script.py"
     script.write_text(textwrap.dedent(f"""
         import spacy
@@ -35,9 +36,13 @@ def _run_script(tmp_path, body):
 
         if __name__ == "__main__":
         """) + textwrap.indent(textwrap.dedent(body), "    "))
-    # Run outside the repo so the installed (compiled) package is imported, not the source tree.
+    env = {k: v for k, v in os.environ.items() if k != "PYRUSH_DEBUG"}
+    # Make the subprocess (and its spawned workers) import the same PyRuSH as this test process.
+    pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(PyRuSH.__file__)))
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [pkg_root, env.get("PYTHONPATH")]))
+    env.update(env_extra or {})
     result = subprocess.run([sys.executable, str(script)], cwd=str(tmp_path), capture_output=True, text=True,
-                            timeout=300)
+                            timeout=300, env=env)
     assert result.returncode == 0, result.stderr
     return result
 
@@ -65,6 +70,25 @@ def test_nothing_logged_by_default_in_worker_processes(tmp_path):
     assert "PyRuSH" not in output, output
 
 
+def test_env_var_enables_logging_in_worker_processes(tmp_path):
+    result = _run_script(tmp_path, """
+        docs = list(build(True).pipe([TEXT] * 2, n_process=2, batch_size=1))
+        assert len(docs) == 2
+        """, env_extra={"PYRUSH_DEBUG": "1"})
+    output = result.stdout + result.stderr
+    assert "marked as sentence start" in output or "Sentence start guesses" in output, output
+
+
+def test_enable_logging_helper_enables_logging_in_worker_processes(tmp_path):
+    result = _run_script(tmp_path, """
+        PyRuSH.enable_logging()
+        docs = list(build(True).pipe([TEXT] * 2, n_process=2, batch_size=1))
+        assert len(docs) == 2
+        """)
+    output = result.stdout + result.stderr
+    assert "marked as sentence start" in output or "Sentence start guesses" in output, output
+
+
 @pytest.fixture
 def pyrush_debug_messages():
     messages = []
@@ -79,13 +103,24 @@ def pyrush_debug_messages():
 
 @pytest.mark.parametrize("merge_gaps", [False, True])
 @pytest.mark.parametrize("max_sentence_length", [None, 20])
-def test_no_token_text_logged_when_enabled(pyrush_debug_messages, merge_gaps, max_sentence_length):
+def test_boundary_decisions_logged_with_text_when_enabled(pyrush_debug_messages, merge_gaps, max_sentence_length):
     nlp = spacy.blank("en")
     nlp.add_pipe("medspacy_pyrush", config={"merge_gaps": merge_gaps, "max_sentence_length": max_sentence_length})
-    nlp(TEXT)
+    doc = nlp(TEXT)
     pyrush = [m for m in pyrush_debug_messages if m.startswith("PyRuSH")]
-    # The opt-in still produces per-document messages, so the check below is meaningful.
-    assert any("sentence start token indices" in m for m in pyrush), pyrush_debug_messages
-    for message in pyrush:
-        assert MARKER not in message
-        assert "denies" not in message
+    assert any("marked as sentence start" in m or "Mark sentence start" in m for m in pyrush), pyrush_debug_messages
+    # Token text is included, so a boundary can be traced by eye.
+    assert any(f"'{MARKER}'" in m for m in pyrush) or any("'Patient'" in m for m in pyrush), pyrush_debug_messages
+    # Logging must not change the segmentation.
+    quiet = spacy.blank("en")
+    quiet.add_pipe("medspacy_pyrush", config={"merge_gaps": merge_gaps, "max_sentence_length": max_sentence_length})
+    logger.disable("PyRuSH")
+    expected = [s.text for s in quiet(TEXT).sents]
+    logger.enable("PyRuSH")
+    assert [s.text for s in doc.sents] == expected
+
+
+def test_rush_enable_logger_logs_rule_matches(pyrush_debug_messages):
+    rush = PyRuSH.RuSH(os.path.join(os.path.dirname(__file__), "..", "conf", "rush_rules.tsv"), enable_logger=True)
+    rush.segToSentenceSpans(TEXT)
+    assert any("Rule" in m for m in pyrush_debug_messages), pyrush_debug_messages
