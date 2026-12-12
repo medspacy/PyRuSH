@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 50
     strategy:
       # Ensure that a wheel builder finishes even if another fails
-      fail-fast: true
+      fail-fast: false
       matrix:
         # Github Actions doesn't support pairing matrix values together, let's improvise
         # https://github.com/github/feedback/discussions/7835#discussioncomment-1769026
@@ -35,10 +35,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Install dependencies
-        run: |
-          python3 -m pip install --upgrade pip
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v2.21.3
