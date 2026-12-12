@@ -32,6 +32,10 @@ jobs:
 #        python: ["cp37"] # Note: Wheels not needed for PyPy
 #   cp37 not working with manylinux_x86_64 somehow
         python: ["cp36", "cp38"] # Note: Wheels not needed for PyPy
+        exclude:
+          # macos-latest is arm64, and there are no arm64 CPython 3.6 builds
+          - python: cp36
+            buildplat: [macos-latest, macosx_*]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
