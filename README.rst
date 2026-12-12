@@ -49,12 +49,32 @@ Start from version 1.0.3, PyRuSH adds Spacy compatible Sentencizer component: Py
     
 
     
+Logging
+---------------------------
+PyRuSH logs through `loguru <https://github.com/Delgan/loguru>`_ and, from 1.0.14, its logger is disabled at import,
+so nothing is written to stderr unless you opt in:
+
+    >>> from loguru import logger
+    >>> logger.enable("PyRuSH")
+
+The spaCy component logs only counts and character/token offsets, never document text.
+``RuSH(..., enable_logger=True)`` additionally logs matched rules and sentence text for rule debugging; it also
+requires ``logger.enable("PyRuSH")``. Do not turn it on for documents that may contain protected health information.
+
+
 A Colab Notebook Demo
 ---------------------------
 Feel free to try this runnable `Colab notebook Demo <https://colab.research.google.com/drive/1gX9MzZTQiPw8G3x_vUwZbiSXGtbI0uIX?usp=sharing>`_
 
 Revision History
 ----------------
+
+**1.0.14 (unreleased)**
+
+- The PyRuSH loguru logger is now disabled at import (``logger.enable("PyRuSH")`` to opt in). Previously every
+  document was logged at DEBUG to stderr by default, including document text, and also in ``nlp.pipe`` worker processes.
+- The Cython sentencizer no longer logs token text and no longer logs inside per-token loops; the remaining
+  per-document messages (span offsets and sentence-start indices) are built only when a handler will emit them.
 
 **1.0.11 (2025-09-02)**
 
