@@ -41,7 +41,7 @@ jobs:
           'requirements/requirements.txt'
     - run: |
         python --version
-        pip install --upgrade pip
+        python -m pip install --upgrade pip
     
     
     - name: Install prereleased PyRuSH
