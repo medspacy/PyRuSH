@@ -22,7 +22,7 @@ jobs:
         # Github Actions doesn't support pairing matrix values together, let's improvise
         # https://github.com/github/feedback/discussions/7835#discussioncomment-1769026
         buildplat:
-          - [ ubuntu-latest, ubuntu-latest ]
+          - [ ubuntu-24.04, ubuntu-latest ]
           - [ macos-latest, macosx_latest ]
           - [ windows-latest, windows-latest ]
         #        spacy doesn't compile win32
