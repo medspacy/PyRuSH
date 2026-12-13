@@ -15,6 +15,7 @@ jobs:
     # TODO: Do we care if this only runs on allowed branches since we check push/pull_request above?
     # if: github.ref == 'refs/heads/master' OR github.ref == 'refs/heads/develop'
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-20.04, macos-12, windows-latest]
         # python-version: [3.8]

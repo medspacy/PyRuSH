@@ -60,6 +60,7 @@ setup(
     description='A fast implementation of RuSH (Rule-based sentence Segmenter using Hashing).',
     author='Jianlin',
     author_email='jianlinshi.cn@gmail.com',
+    license='MIT',
     url='https://github.com/jianlins/PyRuSH',  # use the URL to the github repo
     keywords=['PyFastNER', 'ner', 'regex'],
     long_description=long_description,
