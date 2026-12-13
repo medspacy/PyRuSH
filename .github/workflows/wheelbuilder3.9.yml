@@ -1,4 +1,4 @@
-name: Build_Pub>=3.9
+name: Build_Pub
 on:
   workflow_dispatch
 
@@ -62,6 +62,62 @@ jobs:
 
 
 
+  build_wheels_cp38:
+    name: Build wheel for ${{ matrix.python }}-${{ matrix.buildplat[1] }}
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'Build System'))
+    runs-on: ${{ matrix.buildplat[0] }}
+    timeout-minutes: 50
+    strategy:
+      # Ensure that a wheel builder finishes even if another fails
+      fail-fast: false
+      matrix:
+        # Github Actions doesn't support pairing matrix values together, let's improvise
+        # https://github.com/github/feedback/discussions/7835#discussioncomment-1769026
+        buildplat:
+        - [ubuntu-latest, manylinux_x86_64]
+        - [ubuntu-latest, musllinux_x86_64]
+        - [macos-latest, macosx_*]
+        - [windows-latest, win_amd64]
+        # - [windows-2019, win32]
+#        spacy doesn't compile win32
+#        python: ["cp37"] # Note: Wheels not needed for PyPy
+#   cp37 not working with manylinux_x86_64 somehow
+#   cp36 can't be built anymore: its dependencies (spacy/murmurhash etc.) need Cython>=3, which has no py3.6 release
+        python: ["cp38"] # Note: Wheels not needed for PyPy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v3.2.1
+        env:
+          # TODO: Build Cython with the compile-all flag?
+          # Unfortunately, there is no way to modify cibuildwheel's build command
+          # so there is no way to pass this in directly.
+          # This would require modifying cython's setup.py to look for these flags
+          # in env vars.
+          CIBW_BEFORE_BUILD: pip install -r requirements.txt
+          CIBW_BUILD: ${{ matrix.python }}-${{ matrix.buildplat[1] }}
+          CIBW_ENVIRONMENT: CFLAGS='-O3 -g0 -mtune=generic -pipe -fPIC' LDFLAGS='-fPIC'
+          # medspacy (needed by the test suite) pulls the older PyRuSH sdist from PyPI, which can't be built on the
+          # old setuptools of py3.6/3.8, so only smoke-test the built wheel here; py>=3.9 runs the full tests.
+          CIBW_TEST_COMMAND: python -c "import PyRuSH, spacy; nlp = spacy.blank('en'); nlp.add_pipe('medspacy_pyrush'); print(PyRuSH.__version__, [s.text for s in nlp('Hello there. Bye now.').sents])"
+
+      - name: check build
+        run: |
+          ls -l wheelhouse
+          
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.python }}-${{ startsWith(matrix.buildplat[1], 'macosx') && 'macosx' || matrix.buildplat[1] }}
+          path: ./wheelhouse/*.whl
+
+
   build_sdist:
     name: Build sdist
     runs-on: ubuntu-latest
@@ -87,7 +143,7 @@ jobs:
           path: ./dist/*.tar.gz
 
   upload_pypi:
-    needs: [build_wheels, build_sdist]
+    needs: [build_wheels, build_wheels_cp38, build_sdist]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
