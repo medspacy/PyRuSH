@@ -67,16 +67,14 @@ jobs:
   upload_pypi:
     needs: [build_wheels]
     runs-on: ubuntu-latest
+    # required for PyPI trusted publishing (OIDC); no API token is used
+    permissions:
+      id-token: write
     # upload to PyPI on every tag starting with 'v'
 #    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     # alternatively, to publish when a GitHub Release is created, use the following rule:
     # if: github.event_name == 'release' && github.event.action == 'published'
     steps:
-      - uses: actions/setup-python@v5
-      - name: Install dependencies
-        run: |
-          pip install twine
-
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -88,11 +86,9 @@ jobs:
           rm -rf dist/sdist
           ls -R
 
-      - name: Build and publish
-        run: |
-          twine upload --skip-existing --verbose dist/*
-        env:
-#          TWINE_REPOSITORY: testpypi
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
-
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+          verbose: true
