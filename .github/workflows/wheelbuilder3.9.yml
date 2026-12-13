@@ -62,6 +62,12 @@ jobs:
 
 
 
+  # cp38 is a separate job from build_wheels because it can't share its setup:
+  # - dependencies: py3.8 uses requirements.txt only; the other wheels use dev-requirements.txt.
+  # - tests: the full pytest suite needs medspacy, which pulls the older PyRuSH sdist from PyPI that
+  #   can't be built on py3.8's old setuptools, so only a smoke test is run.
+  # - cibuildwheel: pinned to v3.2.1 (the last series we verified to still build cp38).
+  # Both jobs feed the same upload_pypi job, so only one PyPI trusted publisher (this file) is needed.
   build_wheels_cp38:
     name: Build wheel for ${{ matrix.python }}-${{ matrix.buildplat[1] }}
     if: >-
