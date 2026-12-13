@@ -86,7 +86,7 @@ Feel free to try this runnable `Colab notebook Demo <https://colab.research.goog
 Revision History
 ----------------
 
-**1.0.14rc1 (unreleased)**
+**1.0.14rc2 (unreleased)**
 
 - The PyRuSH loguru logger is now disabled at import (``logger.enable("PyRuSH")`` to opt in). Previously every
   document was logged at DEBUG to stderr by default, including document text, and also in ``nlp.pipe`` worker processes.
