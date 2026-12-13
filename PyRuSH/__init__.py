@@ -36,7 +36,27 @@ from loguru import logger as _logger
 # with `logger.enable("PyRuSH")`. Disabling at import also keeps them off in spawned worker processes
 # (nlp.pipe(n_process>1)), which re-import PyRuSH and do not inherit the parent's handler configuration.
 # Setting the environment variable PYRUSH_DEBUG=1 skips the disable, and is inherited by worker processes.
-if _os.environ.get("PYRUSH_DEBUG", "").lower() not in ("1", "true", "yes", "on"):
+#
+# Backward compatibility: if `<cwd>/config/logging.ini` exists it takes precedence over PYRUSH_DEBUG; logging is
+# enabled only when its [logger_root] level is DEBUG. Worker processes share the cwd, so they pick up the same file.
+def _debug_from_ini():
+    import configparser
+
+    path = _os.path.join(_os.getcwd(), "config", "logging.ini")
+    if not _os.path.isfile(path):
+        return None
+    parser = configparser.RawConfigParser()
+    try:
+        parser.read(path)
+        return parser.get("logger_root", "level").strip().upper() == "DEBUG"
+    except (configparser.Error, OSError, UnicodeError):
+        return None
+
+
+_ini_debug = _debug_from_ini()
+if _ini_debug is None:
+    _ini_debug = _os.environ.get("PYRUSH_DEBUG", "").lower() in ("1", "true", "yes", "on")
+if not _ini_debug:
     _logger.disable("PyRuSH")
 
 
