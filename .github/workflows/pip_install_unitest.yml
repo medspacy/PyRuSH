@@ -58,8 +58,8 @@ jobs:
       run: |                            
         # ls /opt/hostedtoolcache/Python/3*/x64/lib/python*/site-packages/conf
         pip install pytest
+        pip install -r dev-requirements.txt
         python -c "import shutil;shutil.rmtree('PyRuSH')"
-        # python -c "import shutil;shutil.rmtree('conf')"
         ls
         python --version
         pytest

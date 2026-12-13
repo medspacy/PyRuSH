@@ -17,9 +17,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-20.04, macos-12, windows-latest]
-        # python-version: [3.8]
-        python-version: [3.6,3.7]
+        os: [ubuntu-22.04, macos-13, windows-latest]
+        python-version: [3.7]
+        include:
+          - os: windows-latest
+            python-version: 3.6
         # revised from https://github.com/actions/cache/blob/main/examples.md#python---pip
     runs-on: ${{ matrix.os }}
 
@@ -59,6 +61,7 @@ jobs:
       run: |                            
         # ls /opt/hostedtoolcache/Python/3*/x64/lib/python*/site-packages/conf
         pip install pytest
+        pip install -r requirements.txt
         python -c "import shutil;shutil.rmtree('PyRuSH')"
         python -c "import shutil;shutil.rmtree('conf')"
         ls
