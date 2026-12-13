@@ -34,7 +34,7 @@ jobs:
         python: ["cp39", "cp310","cp311", "cp312","cp313"] # Note: Wheels not needed for PyPy
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v3.1.4
@@ -55,7 +55,7 @@ jobs:
           ls -l wheelhouse
           
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.python }}-${{ matrix.buildplat[1] }}-${{ matrix.buildplat[0] }}
           path: ./wheelhouse/*.whl
@@ -67,9 +67,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout quicksectx
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       # Used to push the built wheels
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           # Build sdist on lowest supported Python
           python-version: '3.10'
@@ -81,7 +81,7 @@ jobs:
       - name: Build sdist
         run: |
           python setup.py sdist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sdist
           path: ./dist/*.tar.gz
@@ -96,7 +96,7 @@ jobs:
     # alternatively, to publish when a GitHub Release is created, use the following rule:
     # if: github.event_name == 'release' && github.event.action == 'published'
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
 
