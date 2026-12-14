@@ -75,6 +75,13 @@ import-time disable, in the main process and in every worker process, with no co
 - Windows PowerShell: ``$env:PYRUSH_DEBUG = "1"; python my_script.py``
 - Windows cmd: ``set PYRUSH_DEBUG=1 && python my_script.py``
 
+For backward compatibility, a logging config file also works. If ``config/logging.ini`` exists under the current
+working directory, it takes precedence over ``PYRUSH_DEBUG``: PyRuSH logging is enabled only when the
+``[logger_root]`` ``level`` is ``DEBUG`` (case-insensitive), and any other level keeps it off, even if
+``PYRUSH_DEBUG=1``. If the file is missing, has no ``[logger_root]`` level, or cannot be parsed, ``PYRUSH_DEBUG`` is
+used. Worker processes share the working directory, so they follow the same file. The repository's
+``conf/logging.ini`` is an example; copy it to ``config/logging.ini``.
+
 The messages go to loguru's handlers (stderr by default), so set up a handler as usual if you need a file or a
 different level.
 
@@ -86,7 +93,13 @@ Feel free to try this runnable `Colab notebook Demo <https://colab.research.goog
 Revision History
 ----------------
 
-**1.0.14rc2 (unreleased)**
+**1.0.14rc3 (unreleased)**
+
+- ``config/logging.ini`` in the working directory, when present, takes precedence over ``PYRUSH_DEBUG`` for enabling
+  PyRuSH logging (``[logger_root] level=DEBUG`` enables it), keeping existing logging.ini setups working.
+- CI: the pytest matrix runs on push and is pinned to ``ubuntu-24.04``.
+
+**1.0.14rc2**
 
 - The PyRuSH loguru logger is now disabled at import (``logger.enable("PyRuSH")`` to opt in). Previously every
   document was logged at DEBUG to stderr by default, including document text, and also in ``nlp.pipe`` worker processes.
