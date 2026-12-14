@@ -47,6 +47,51 @@ def _run_script(tmp_path, body, env_extra=None):
     return result
 
 
+def _write_ini(tmp_path, content):
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "logging.ini").write_text(textwrap.dedent(content))
+
+
+def _ini(level_line):
+    return f"[loggers]\nkeys=root\n\n[logger_root]\n{level_line}\nhandlers=\n"
+
+
+_RUN = """
+        docs = list(build(True).pipe([TEXT] * 2, n_process=2, batch_size=1))
+        assert len(docs) == 2
+        """
+
+
+def _logged(result):
+    output = result.stdout + result.stderr
+    return "marked as sentence start" in output or "Sentence start guesses" in output
+
+
+@pytest.mark.parametrize("ini, env, expected", [
+    # ini decides when present and valid, regardless of PYRUSH_DEBUG
+    (_ini("level=DEBUG"), None, True),
+    (_ini("level=debug"), None, True),
+    (_ini("level = DEBUG "), None, True),
+    (_ini("level=DEBUG"), "0", True),
+    (_ini("level=INFO"), "1", False),
+    (_ini("level=WARNING"), "1", False),
+    (_ini("level=WARNING"), None, False),
+    # unusable ini falls back to PYRUSH_DEBUG
+    (_ini("# no level"), "1", True),
+    (_ini("# no level"), None, False),
+    ("this is [not an ini", "1", True),
+    ("this is [not an ini", None, False),
+    # no ini: PYRUSH_DEBUG alone decides
+    (None, "1", True),
+    (None, None, False),
+])
+def test_config_logging_ini_precedence(tmp_path, ini, env, expected):
+    if ini is not None:
+        _write_ini(tmp_path, ini)
+    result = _run_script(tmp_path, _RUN, env_extra={"PYRUSH_DEBUG": env} if env is not None else None)
+    assert _logged(result) is expected, result.stdout + result.stderr
+
+
 def test_nothing_logged_by_default(tmp_path):
     result = _run_script(tmp_path, """
         for merge_gaps in (False, True):
