@@ -74,7 +74,7 @@ def disable_logging():
 
 from .PyRuSHSentencizer import PyRuSHSentencizer
 from .RuSH import RuSH, BEGIN, END
-__version__ = '1.0.14rc2'
+__version__ = '1.0.14rc3'
 
 
 
